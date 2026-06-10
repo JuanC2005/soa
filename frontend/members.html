@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Miembros - Biblioteca Digital</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="main-content">
+      <div class="page-header">
+        <h1>Miembros</h1>
+        <button class="btn btn-primary" onclick="openModal()">+ Nuevo Miembro</button>
+      </div>
+      <div class="alert" id="alertMsg"></div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Código</th>
+              <th>Nombre</th>
+              <th>Email</th>
+              <th>Teléfono</th>
+              <th>Registro</th>
+              <th>Estado</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="membersTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal" id="memberModal">
+    <div class="modal-content">
+      <h2 id="modalTitle">Nuevo Miembro</h2>
+      <form id="memberForm">
+        <input type="hidden" id="memberId">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Código</label>
+            <input type="text" id="codigo" required>
+          </div>
+          <div class="form-group">
+            <label>Nombre</label>
+            <input type="text" id="nombre" required>
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Email</label>
+            <input type="email" id="email">
+          </div>
+          <div class="form-group">
+            <label>Teléfono</label>
+            <input type="text" id="telefono">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Dirección</label>
+          <input type="text" id="direccion">
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    API.redirectIfNotLogged();
+
+    fetch('sidebar.html')
+      .then(r => r.text())
+      .then(html => {
+        document.getElementById('sidebar').innerHTML = html;
+        document.querySelector('.sidebar a[href="members.html"]')?.classList.add('active');
+      });
+
+    let editingId = null;
+
+    function showAlert(msg, type = 'success') {
+      const el = document.getElementById('alertMsg');
+      el.textContent = msg;
+      el.className = `alert ${type}`;
+      setTimeout(() => el.style.display = 'none', 3000);
+    }
+
+    function openModal(miembro = null) {
+      editingId = miembro?.id || null;
+      document.getElementById('modalTitle').textContent = miembro ? 'Editar Miembro' : 'Nuevo Miembro';
+      document.getElementById('memberId').value = miembro?.id || '';
+      document.getElementById('codigo').value = miembro?.codigo || '';
+      document.getElementById('nombre').value = miembro?.nombre || '';
+      document.getElementById('email').value = miembro?.email || '';
+      document.getElementById('telefono').value = miembro?.telefono || '';
+      document.getElementById('direccion').value = miembro?.direccion || '';
+      document.getElementById('memberModal').classList.add('active');
+    }
+
+    function closeModal() {
+      document.getElementById('memberModal').classList.remove('active');
+    }
+
+    async function loadMembers() {
+      try {
+        const data = await API.get('/users', '/api/miembros');
+        document.getElementById('membersTable').innerHTML = data.map(m => `
+          <tr>
+            <td>${m.codigo}</td>
+            <td>${m.nombre}</td>
+            <td>${m.email || '-'}</td>
+            <td>${m.telefono || '-'}</td>
+            <td>${new Date(m.fecha_registro).toLocaleDateString()}</td>
+            <td><span class="badge badge-${m.activo ? 'success' : 'danger'}">${m.activo ? 'Activo' : 'Inactivo'}</span></td>
+            <td class="flex gap-2">
+              <button class="btn btn-sm btn-primary" onclick="openModal(${JSON.stringify(m).replace(/"/g, "'")})">Editar</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteMember(${m.id})">Eliminar</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function deleteMember(id) {
+      if (!confirm('¿Eliminar este miembro?')) return;
+      try {
+        await API.del('/users', `/api/miembros/${id}`);
+        showAlert('Miembro eliminado');
+        loadMembers();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    document.getElementById('memberForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const body = {
+          codigo: document.getElementById('codigo').value,
+          nombre: document.getElementById('nombre').value,
+          email: document.getElementById('email').value || null,
+          telefono: document.getElementById('telefono').value || null,
+          direccion: document.getElementById('direccion').value || null,
+          activo: true,
+        };
+        if (editingId) {
+          await API.put('/users', `/api/miembros/${editingId}`, body);
+          showAlert('Miembro actualizado');
+        } else {
+          await API.post('/users', '/api/miembros', body);
+          showAlert('Miembro creado');
+        }
+        closeModal();
+        loadMembers();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    loadMembers();
+  </script>
+</body>
+</html>

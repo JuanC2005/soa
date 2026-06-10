@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Libros - Biblioteca Digital</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="main-content">
+      <div class="page-header">
+        <h1>Libros</h1>
+        <div class="flex gap-2">
+          <input type="text" id="searchInput" placeholder="Buscar libro o ISBN..." style="padding:8px;border:1px solid #ddd;border-radius:6px">
+          <button class="btn btn-primary" onclick="openModal()">+ Nuevo Libro</button>
+        </div>
+      </div>
+      <div class="alert" id="alertMsg"></div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Título</th>
+              <th>ISBN</th>
+              <th>Autor</th>
+              <th>Categoría</th>
+              <th>Copias</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="booksTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal" id="bookModal">
+    <div class="modal-content">
+      <h2 id="modalTitle">Nuevo Libro</h2>
+      <form id="bookForm">
+        <input type="hidden" id="bookId">
+        <div class="form-group">
+          <label>Título</label>
+          <input type="text" id="titulo" required>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>ISBN</label>
+            <input type="text" id="isbn">
+          </div>
+          <div class="form-group">
+            <label>Año</label>
+            <input type="number" id="anio">
+          </div>
+        </div>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Autor</label>
+            <select id="autor_id"></select>
+          </div>
+          <div class="form-group">
+            <label>Categoría</label>
+            <select id="categoria_id"></select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Descripción</label>
+          <textarea id="descripcion" rows="3"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Ejemplares (uno por línea: código_ejemplar, estado)</label>
+          <textarea id="copiasInput" rows="3" placeholder="LIB-001-A, disponible"></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    API.redirectIfNotLogged();
+
+    fetch('sidebar.html')
+      .then(r => r.text())
+      .then(html => {
+        document.getElementById('sidebar').innerHTML = html;
+        document.querySelector('.sidebar a[href="books.html"]')?.classList.add('active');
+      });
+
+    let editingId = null;
+
+    function showAlert(msg, type = 'success') {
+      const el = document.getElementById('alertMsg');
+      el.textContent = msg;
+      el.className = `alert ${type}`;
+      setTimeout(() => el.style.display = 'none', 3000);
+    }
+
+    function openModal(libro = null) {
+      editingId = libro?.id || null;
+      document.getElementById('modalTitle').textContent = libro ? 'Editar Libro' : 'Nuevo Libro';
+      document.getElementById('bookId').value = libro?.id || '';
+      document.getElementById('titulo').value = libro?.titulo || '';
+      document.getElementById('isbn').value = libro?.isbn || '';
+      document.getElementById('anio').value = libro?.anio_publicacion || '';
+      document.getElementById('autor_id').value = libro?.autor_id || '';
+      document.getElementById('categoria_id').value = libro?.categoria_id || '';
+      document.getElementById('descripcion').value = libro?.descripcion || '';
+      document.getElementById('copiasInput').value = '';
+      if (libro?.copias) {
+        document.getElementById('copiasInput').value = libro.copias.map(c => `${c.codigo_ejemplar}, ${c.estado}`).join('\n');
+      }
+      document.getElementById('bookModal').classList.add('active');
+    }
+
+    function closeModal() {
+      document.getElementById('bookModal').classList.remove('active');
+    }
+
+    async function loadBooks(search = '') {
+      try {
+        const data = await API.get('/books', '/api/libros' + (search ? `?search=${encodeURIComponent(search)}` : ''));
+        const tbody = document.getElementById('booksTable');
+        tbody.innerHTML = data.map(l => `
+          <tr>
+            <td>${l.titulo}</td>
+            <td>${l.isbn || '-'}</td>
+            <td>${l.autor_nombre || '-'}</td>
+            <td>${l.categoria_nombre || '-'}</td>
+            <td>${l.copias?.length || 0} (${l.copias?.filter(c => c.estado === 'disponible').length || 0} disp.)</td>
+            <td class="flex gap-2">
+              <button class="btn btn-sm btn-primary" onclick="openModal(${JSON.stringify(l).replace(/"/g, "'")})">Editar</button>
+              <button class="btn btn-sm btn-danger" onclick="deleteBook(${l.id})">Eliminar</button>
+            </td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function deleteBook(id) {
+      if (!confirm('¿Eliminar este libro?')) return;
+      try {
+        await API.del('/books', `/api/libros/${id}`);
+        showAlert('Libro eliminado');
+        loadBooks(document.getElementById('searchInput').value);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function loadSelects() {
+      try {
+        const [autores, categorias] = await Promise.all([
+          API.get('/books', '/api/autores'),
+          API.get('/books', '/api/categorias'),
+        ]);
+        const aSel = document.getElementById('autor_id');
+        aSel.innerHTML = '<option value="">Seleccionar autor</option>' + autores.map(a => `<option value="${a.id}">${a.nombre}</option>`).join('');
+        const cSel = document.getElementById('categoria_id');
+        cSel.innerHTML = '<option value="">Seleccionar categoría</option>' + categorias.map(c => `<option value="${c.id}">${c.nombre}</option>`).join('');
+      } catch (err) {
+        showAlert('Error al cargar autores/categorías: ' + err.message, 'error');
+      }
+    }
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      loadBooks(e.target.value);
+    });
+
+    document.getElementById('bookForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const body = {
+          titulo: document.getElementById('titulo').value,
+          isbn: document.getElementById('isbn').value || null,
+          anio_publicacion: document.getElementById('anio').value ? parseInt(document.getElementById('anio').value) : null,
+          autor_id: document.getElementById('autor_id').value ? parseInt(document.getElementById('autor_id').value) : null,
+          categoria_id: document.getElementById('categoria_id').value ? parseInt(document.getElementById('categoria_id').value) : null,
+          descripcion: document.getElementById('descripcion').value || null,
+        };
+        if (!editingId) {
+          const copiasText = document.getElementById('copiasInput').value.trim();
+          if (copiasText) {
+            body.copias = copiasText.split('\n').filter(l => l.trim()).map(l => {
+              const [codigo, estado] = l.split(',').map(s => s.trim());
+              return { codigo_ejemplar: codigo, estado: estado || 'disponible' };
+            });
+          }
+          await API.post('/books', '/api/libros', body);
+          showAlert('Libro creado exitosamente');
+        } else {
+          await API.put('/books', `/api/libros/${editingId}`, body);
+          showAlert('Libro actualizado exitosamente');
+        }
+        closeModal();
+        loadBooks(document.getElementById('searchInput').value);
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    loadSelects();
+    loadBooks();
+  </script>
+</body>
+</html>

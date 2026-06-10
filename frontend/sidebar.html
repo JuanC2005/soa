@@ -1,0 +1,14 @@
+<h2>Biblioteca Digital</h2>
+<a href="dashboard.html">Dashboard</a>
+<a href="books.html">Libros</a>
+<a href="members.html">Miembros</a>
+<a href="loans.html">Prestamos</a>
+<a href="fines.html">Multas</a>
+<a href="api-explorer.html">API Explorer</a>
+<div class="user-info">
+  <div id="sidebarUser"></div>
+  <a href="#" onclick="API.logout()" style="padding:4px 0; color:#ef5350; font-size:12px">Cerrar sesion</a>
+</div>
+<script>
+  document.getElementById('sidebarUser').textContent = API.getUsuario()?.nombre || '';
+</script>

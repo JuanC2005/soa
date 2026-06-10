@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard - Biblioteca Digital</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="main-content">
+      <div class="page-header">
+        <h1>Dashboard</h1>
+        <span id="userDisplay"></span>
+      </div>
+      <div class="stats-grid" id="statsGrid"></div>
+      <div class="card">
+        <h2 class="mb-4">Préstamos Activos</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Miembro</th>
+              <th>Fecha Límite</th>
+              <th>Libros</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="loansTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+  <script src="js/api.js"></script>
+  <script>
+    API.redirectIfNotLogged();
+    document.getElementById('userDisplay').textContent = `Bienvenido, ${API.getUsuario()?.nombre || ''}`;
+
+    fetch('sidebar.html')
+      .then(r => r.text())
+      .then(html => {
+        document.getElementById('sidebar').innerHTML = html;
+        document.querySelector('.sidebar a[href="dashboard.html"]')?.classList.add('active');
+      });
+
+    async function loadDashboard() {
+      try {
+        const [libros, miembros, prestamos, multas] = await Promise.all([
+          API.get('/books', '/api/libros'),
+          API.get('/users', '/api/miembros'),
+          API.get('/loans', '/api/prestamos?estado=activo'),
+          API.get('/fines', '/api/multas?pagado=false'),
+        ]);
+
+        document.getElementById('statsGrid').innerHTML = `
+          <div class="stat-card">
+            <h3>Total Libros</h3>
+            <div class="value">${libros.length}</div>
+          </div>
+          <div class="stat-card">
+            <h3>Miembros Registrados</h3>
+            <div class="value">${miembros.length}</div>
+          </div>
+          <div class="stat-card">
+            <h3>Préstamos Activos</h3>
+            <div class="value">${prestamos.length}</div>
+          </div>
+          <div class="stat-card">
+            <h3>Multas Pendientes</h3>
+            <div class="value">$${multas.reduce((s, m) => s + parseFloat(m.monto), 0).toFixed(2)}</div>
+          </div>
+        `;
+
+        const tbody = document.getElementById('loansTable');
+        tbody.innerHTML = prestamos.map(p => `
+          <tr>
+            <td>#${p.id}</td>
+            <td>${p.miembro_nombre}</td>
+            <td>${new Date(p.fecha_limite).toLocaleDateString()}</td>
+            <td>${p.num_libros}</td>
+            <td><span class="badge badge-${p.estado === 'activo' ? 'warning' : 'success'}">${p.estado}</span></td>
+          </tr>
+        `).join('');
+      } catch (err) {
+        document.getElementById('statsGrid').innerHTML = `<div class="alert error">Error: ${err.message}</div>`;
+      }
+    }
+
+    loadDashboard();
+  </script>
+</body>
+</html>

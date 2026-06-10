@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multas - Biblioteca Digital</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="main-content">
+      <div class="page-header">
+        <h1>Multas</h1>
+      </div>
+      <div class="alert" id="alertMsg"></div>
+      <div class="stats-grid" style="grid-template-columns:1fr 1fr">
+        <div class="stat-card">
+          <h3>Total Pendiente</h3>
+          <div class="value" id="totalPendiente">$0.00</div>
+        </div>
+        <div class="stat-card">
+          <h3>Multas sin Pagar</h3>
+          <div class="value" id="multasPendientes">0</div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="flex gap-2 mb-4">
+          <button class="btn btn-sm btn-primary" onclick="filterFines('')">Todas</button>
+          <button class="btn btn-sm" onclick="filterFines('false')">Pendientes</button>
+          <button class="btn btn-sm" onclick="filterFines('true')">Pagadas</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Miembro</th>
+              <th>Monto</th>
+              <th>Días Retraso</th>
+              <th>Fecha</th>
+              <th>Estado</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="finesTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal" id="payModal">
+    <div class="modal-content">
+      <h2>Registrar Pago</h2>
+      <form id="payForm">
+        <input type="hidden" id="payMultaId">
+        <div class="form-group">
+          <label>Monto total de la multa</label>
+          <p id="multaMonto" style="font-size:18px;font-weight:bold;color:#1a237e"></p>
+        </div>
+        <div class="form-group">
+          <label>Saldo pendiente</label>
+          <p id="saldoPendiente" style="font-size:16px;color:#c62828"></p>
+        </div>
+        <div class="form-group">
+          <label>Monto a pagar</label>
+          <input type="number" id="pagoMonto" step="0.01" min="0.01" required>
+        </div>
+        <div class="form-group">
+          <label>Método de pago</label>
+          <select id="metodo_pago">
+            <option value="efectivo">Efectivo</option>
+            <option value="tarjeta">Tarjeta</option>
+            <option value="transferencia">Transferencia</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closePayModal()">Cancelar</button>
+          <button type="submit" class="btn btn-success">Registrar Pago</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    API.redirectIfNotLogged();
+
+    fetch('sidebar.html')
+      .then(r => r.text())
+      .then(html => {
+        document.getElementById('sidebar').innerHTML = html;
+        document.querySelector('.sidebar a[href="fines.html"]')?.classList.add('active');
+      });
+
+    let currentFilter = '';
+
+    function showAlert(msg, type = 'success') {
+      const el = document.getElementById('alertMsg');
+      el.textContent = msg;
+      el.className = `alert ${type}`;
+      setTimeout(() => el.style.display = 'none', 3000);
+    }
+
+    function filterFines(filter) {
+      currentFilter = filter;
+      document.querySelectorAll('.card .btn-sm').forEach(b => b.classList.remove('btn-primary'));
+      event.target.classList.add('btn-primary');
+      loadFines();
+    }
+
+    function openPayModal(multa) {
+      document.getElementById('payMultaId').value = multa.id;
+      document.getElementById('multaMonto').textContent = `$${parseFloat(multa.monto).toFixed(2)}`;
+      const pagado = (multa.pagos || []).reduce((s, p) => s + parseFloat(p.monto), 0);
+      const saldo = parseFloat(multa.monto) - pagado;
+      document.getElementById('saldoPendiente').textContent = `$${saldo.toFixed(2)}`;
+      document.getElementById('pagoMonto').value = saldo.toFixed(2);
+      document.getElementById('payModal').classList.add('active');
+    }
+
+    function closePayModal() {
+      document.getElementById('payModal').classList.remove('active');
+    }
+
+    async function loadFines() {
+      try {
+        const ep = currentFilter ? `/api/multas?pagado=${currentFilter}` : '/api/multas';
+        const data = await API.get('/fines', ep);
+        const totalPendiente = data.filter(m => !m.pagado).reduce((s, m) => s + parseFloat(m.monto), 0);
+        document.getElementById('totalPendiente').textContent = `$${totalPendiente.toFixed(2)}`;
+        document.getElementById('multasPendientes').textContent = data.filter(m => !m.pagado).length;
+
+        document.getElementById('finesTable').innerHTML = data.map(m => {
+          const pagado = (m.pagos || []).reduce((s, p) => s + parseFloat(p.monto), 0);
+          const saldo = parseFloat(m.monto) - pagado;
+          return `
+            <tr>
+              <td>#${m.id}</td>
+              <td>${m.miembro_nombre}</td>
+              <td>$${parseFloat(m.monto).toFixed(2)}</td>
+              <td>${m.dias_retraso} días</td>
+              <td>${new Date(m.fecha_generacion).toLocaleDateString()}</td>
+              <td><span class="badge badge-${m.pagado ? 'success' : 'danger'}">${m.pagado ? 'Pagada' : `Saldo: $${saldo.toFixed(2)}`}</span></td>
+              <td>
+                ${!m.pagado ? `<button class="btn btn-sm btn-success" onclick="openPayModal(${JSON.stringify(m).replace(/"/g, "'")})">Pagar</button>` : '-'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    document.getElementById('payForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        await API.post('/fines', '/api/pagos', {
+          multa_id: parseInt(document.getElementById('payMultaId').value),
+          monto: parseFloat(document.getElementById('pagoMonto').value),
+          metodo_pago: document.getElementById('metodo_pago').value,
+        });
+        showAlert('Pago registrado exitosamente');
+        closePayModal();
+        loadFines();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    loadFines();
+  </script>
+</body>
+</html>

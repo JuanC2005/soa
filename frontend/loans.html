@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Préstamos - Biblioteca Digital</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="main-content">
+      <div class="page-header">
+        <h1>Préstamos</h1>
+        <button class="btn btn-primary" onclick="openLoanModal()">+ Nuevo Préstamo</button>
+      </div>
+      <div class="alert" id="alertMsg"></div>
+      <div class="card">
+        <div class="flex gap-2 mb-4">
+          <button class="btn btn-sm ${'all'}" onclick="filterLoans('')">Todos</button>
+          <button class="btn btn-sm" onclick="filterLoans('activo')">Activos</button>
+          <button class="btn btn-sm" onclick="filterLoans('devuelto')">Devueltos</button>
+          <button class="btn btn-sm" onclick="filterLoans('vencido')">Vencidos</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Miembro</th>
+              <th>Bibliotecario</th>
+              <th>Fecha Préstamo</th>
+              <th>Fecha Límite</th>
+              <th>Libros</th>
+              <th>Estado</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="loansTable"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal" id="loanModal">
+    <div class="modal-content">
+      <h2>Nuevo Préstamo</h2>
+      <form id="loanForm">
+        <div class="form-row">
+          <div class="form-group">
+            <label>Miembro</label>
+            <select id="miembro_id" required></select>
+          </div>
+          <div class="form-group">
+            <label>Días de préstamo</label>
+            <input type="number" id="dias_prestamo" value="7" min="1" max="30">
+          </div>
+        </div>
+        <div class="form-group">
+          <label>Ejemplares (códigos, uno por línea)</label>
+          <textarea id="copiasInput" rows="4" placeholder="LIB-001-A&#10;LIB-002-A" required></textarea>
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn" onclick="closeLoanModal()">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Registrar Préstamo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="js/api.js"></script>
+  <script>
+    API.redirectIfNotLogged();
+
+    fetch('sidebar.html')
+      .then(r => r.text())
+      .then(html => {
+        document.getElementById('sidebar').innerHTML = html;
+        document.querySelector('.sidebar a[href="loans.html"]')?.classList.add('active');
+      });
+
+    let currentFilter = '';
+
+    function showAlert(msg, type = 'success') {
+      const el = document.getElementById('alertMsg');
+      el.textContent = msg;
+      el.className = `alert ${type}`;
+      setTimeout(() => el.style.display = 'none', 3000);
+    }
+
+    function filterLoans(filter) {
+      currentFilter = filter;
+      document.querySelectorAll('.card .btn-sm').forEach(b => b.classList.remove('btn-primary'));
+      event.target.classList.add('btn-primary');
+      loadLoans();
+    }
+
+    function openLoanModal() {
+      document.getElementById('loanModal').classList.add('active');
+    }
+
+    function closeLoanModal() {
+      document.getElementById('loanModal').classList.remove('active');
+    }
+
+    async function loadLoans() {
+      try {
+        const ep = currentFilter ? `/api/prestamos?estado=${currentFilter}` : '/api/prestamos';
+        const data = await API.get('/loans', ep);
+        document.getElementById('loansTable').innerHTML = data.map(p => {
+          const isOverdue = p.estado === 'activo' && new Date(p.fecha_limite) < new Date();
+          const badgeClass = p.estado === 'activo' ? (isOverdue ? 'danger' : 'warning') : (p.estado === 'devuelto' ? 'success' : 'danger');
+          const badgeText = isOverdue ? 'vencido' : p.estado;
+          return `
+            <tr>
+              <td>#${p.id}</td>
+              <td>${p.miembro_nombre}</td>
+              <td>${p.usuario_nombre}</td>
+              <td>${new Date(p.fecha_prestamo).toLocaleDateString()}</td>
+              <td>${new Date(p.fecha_limite).toLocaleDateString()}</td>
+              <td>${p.detalle?.map(d => d.codigo_ejemplar).join(', ') || ''}</td>
+              <td><span class="badge badge-${badgeClass}">${badgeText}</span></td>
+              <td>
+                ${p.estado === 'activo' ? `<button class="btn btn-sm btn-success" onclick="returnLoan(${p.id})">Devolver</button>` : '-'}
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function returnLoan(id) {
+      if (!confirm('¿Registrar devolución de este préstamo?')) return;
+      try {
+        await API.put('/loans', `/api/devoluciones/${id}`);
+        showAlert('Devolución registrada');
+        loadLoans();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    async function loadMembers() {
+      try {
+        const data = await API.get('/users', '/api/miembros');
+        const sel = document.getElementById('miembro_id');
+        sel.innerHTML = '<option value="">Seleccionar miembro</option>' +
+          data.filter(m => m.activo).map(m => `<option value="${m.id}">${m.codigo} - ${m.nombre}</option>`).join('');
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    }
+
+    document.getElementById('loanForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const copiasInput = document.getElementById('copiasInput').value.trim();
+        const codigos = copiasInput.split('\n').filter(l => l.trim());
+        const librosData = await API.get('/books', '/api/libros');
+        const copiasIds = [];
+        for (const codigo of codigos) {
+          for (const libro of librosData) {
+            const copia = libro.copias?.find(c => c.codigo_ejemplar === codigo.trim() && c.estado === 'disponible');
+            if (copia) {
+              copiasIds.push(copia.id);
+              break;
+            }
+          }
+        }
+        if (copiasIds.length !== codigos.length) {
+          showAlert('Algunos códigos de ejemplar no son válidos o no están disponibles', 'error');
+          return;
+        }
+        const miembroSel = document.getElementById('miembro_id');
+        const miembroId = parseInt(miembroSel.value);
+        const miembroNombre = miembroSel.options[miembroSel.selectedIndex].text.split(' - ')[1];
+        await API.post('/loans', '/api/prestamos', {
+          miembro_id: miembroId,
+          miembro_nombre: miembroNombre,
+          copias_ids: copiasIds,
+          dias_prestamo: parseInt(document.getElementById('dias_prestamo').value) || 7,
+        });
+        showAlert('Préstamo registrado exitosamente');
+        closeLoanModal();
+        loadLoans();
+      } catch (err) {
+        showAlert(err.message, 'error');
+      }
+    });
+
+    loadMembers();
+    loadLoans();
+  </script>
+</body>
+</html>
